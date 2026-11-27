@@ -18,6 +18,8 @@ public protocol SpaceServer: AnyObject {
     func freezeScreen() -> Int32?
     /// Dissolves the frozen screen into the current one over `duration`.
     func dissolveScreen(_ freeze: Int32, duration: TimeInterval)
+    /// Removes overlays from cross-fades that are pending or in progress.
+    func finishCrossFades()
     /// The width in points of the display with this identifier.
     func displayWidth(_ display: String) -> Double
     /// The windows of a process in the layers `AppWindow.countsLayer` accepts,
@@ -40,6 +42,9 @@ public struct SkyLightUnavailable: Error, CustomStringConvertible {
 /// `SpaceServer` through SkyLight: bridged window-management operations for
 /// the switch, plain SkyLight functions for the queries.
 public final class SkyLightServer: SpaceServer {
+    /// The main queue owns fade state. Tokens keep old callbacks from touching a reused handle.
+    private var crossFades: [Int32: UUID] = [:]
+
     public init() throws {
         var error: NSString?
         guard SLBLoad(&error) else {
@@ -81,12 +86,23 @@ public final class SkyLightServer: SpaceServer {
     static let dissolveDelay: TimeInterval = 0.15
 
     public func dissolveScreen(_ freeze: Int32, duration: TimeInterval) {
+        let token = UUID()
+        crossFades[freeze] = token
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.dissolveDelay) {
+            guard self.crossFades[freeze] == token else { return }
             SLBDissolveScreen(freeze, duration)
             DispatchQueue.main.asyncAfter(deadline: .now() + duration + 0.1) {
+                guard self.crossFades[freeze] == token else { return }
+                self.crossFades.removeValue(forKey: freeze)
                 SLBReleaseTransition(freeze)
             }
         }
+    }
+
+    public func finishCrossFades() {
+        let handles = crossFades.keys
+        crossFades.removeAll()
+        handles.forEach(SLBReleaseTransition)
     }
 
     public func displayWidth(_ display: String) -> Double {

@@ -11,6 +11,7 @@ private final class FakeServer: SpaceServer {
         case offset(UInt64, x: Double)
         case freeze
         case dissolve(Int32, duration: Double)
+        case finishCrossFades
     }
 
     var displays: [[String: Any]]
@@ -36,8 +37,17 @@ private final class FakeServer: SpaceServer {
     func setSpaceOffset(_ space: UInt64, x: Double) { calls.append(.offset(space, x: x)) }
     /// The freeze handle `freezeScreen` returns; nil as if WindowServer refused.
     var freezeHandle: Int32? = 7
+    private var hasCrossFade = false
     func freezeScreen() -> Int32? { calls.append(.freeze); return freezeHandle }
-    func dissolveScreen(_ freeze: Int32, duration: TimeInterval) { calls.append(.dissolve(freeze, duration: duration)) }
+    func dissolveScreen(_ freeze: Int32, duration: TimeInterval) {
+        calls.append(.dissolve(freeze, duration: duration))
+        hasCrossFade = true
+    }
+    func finishCrossFades() {
+        guard hasCrossFade else { return }
+        hasCrossFade = false
+        calls.append(.finishCrossFades)
+    }
     func displayWidth(_ display: String) -> Double { 1000 }
     func windows(ofProcess pid: Int32) -> [AppWindow] { appWindows[pid] ?? [] }
     func enabledSystemShortcuts() -> [SystemShortcut] { shortcuts }
@@ -286,6 +296,42 @@ private func makeAnimatedSwitcher(current: UInt64 = 1) -> (SpaceSwitcher, FakeSe
         #expect(switcher.goToSpace(numbered: 1) == 1)
         #expect(server.calls.first == .offset(1, x: -1000))
         animator.finish()
+    }
+
+    @Test(arguments: [Transition.slide, .crossFade])
+    func instantNumberedJumpSkipsTheConfiguredTransition(_ transition: Transition) {
+        let (switcher, server, animator) = makeAnimatedSwitcher()
+        switcher.transition = transition
+        switcher.numbering = .desktopsOnly
+
+        #expect(switcher.goToSpace(numbered: 3, animated: false) == 610)
+        #expect(server.calls == [.show([610]), .setCurrent(610, display: "A"), .hide([1, 475, 600])])
+        #expect(!animator.isRunning)
+        #expect(switcher.animationDuration == 0.3)
+    }
+
+    @Test func instantNumberedJumpFinishesSlideBeforeSwitching() {
+        let (switcher, server, animator) = makeAnimatedSwitcher()
+        switcher.move(.right)
+        #expect(animator.isRunning)
+
+        #expect(switcher.goToSpace(numbered: 3, animated: false) == 600)
+        #expect(!animator.isRunning)
+        #expect(Array(server.calls.suffix(6)) == [
+            .hide([1, 600, 610]), .offset(1, x: 0), .offset(475, x: 0),
+            .show([600]), .setCurrent(600, display: "A"), .hide([1, 475, 610]),
+        ])
+    }
+
+    @Test func instantNumberedJumpFinishesCrossFadeBeforeSwitching() {
+        let (switcher, server, _) = makeAnimatedSwitcher()
+        switcher.transition = .crossFade
+        switcher.move(.right)
+
+        #expect(switcher.goToSpace(numbered: 3, animated: false) == 600)
+        #expect(Array(server.calls.suffix(4)) == [
+            .finishCrossFades, .show([600]), .setCurrent(600, display: "A"), .hide([1, 475, 610]),
+        ])
     }
 
     /// A press during a slide ends it at once and moves on from the new Space.

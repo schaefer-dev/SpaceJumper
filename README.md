@@ -63,6 +63,9 @@ you set it.
   ← or → to move one Space, or by 1 … 9 to go to the Space with that number. The modifier
   keys are ⌃ (the default, as in macOS's own Mission Control shortcuts), ⌃⌥,
   ⌃⌘, ⌥⌘ or ⌃⌥⌘, the same for both groups. Either group can be switched off.
+  Turn on **Use F1–F9 for numbered Spaces** under Settings → Spaces → Shortcuts
+  for instant jumps even when a transition duration is set. To press the keys
+  on their own, enable standard function keys in macOS Keyboard Shortcuts.
 - **App shortcuts**: in Settings → Apps, give an app a letter; the modifier
   keys chosen there (⌃⌘ by default, set apart from the Space shortcuts') and
   that letter (⌃⌘M for MailMate, for example) switch to the Space

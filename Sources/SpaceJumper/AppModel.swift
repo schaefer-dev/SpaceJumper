@@ -11,6 +11,7 @@ final class AppModel: ObservableObject {
         static let modifierPrefix = "modifierPrefix"
         static let arrowKeys = "arrowKeysEnabled"
         static let desktopKeys = "desktopKeysEnabled"
+        static let desktopFunctionKeys = "desktopFunctionKeysEnabled"
         static let swipes = "swipesEnabled"
         static let wrapsAround = "wrapsAround"
         static let spaceNumbering = "spaceNumbering"
@@ -55,6 +56,12 @@ final class AppModel: ObservableObject {
     @Published var desktopKeysEnabled: Bool {
         didSet { UserDefaults.standard.set(desktopKeysEnabled, forKey: Key.desktopKeys); registerHotKeys() }
     }
+    @Published var desktopFunctionKeysEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(desktopFunctionKeysEnabled, forKey: Key.desktopFunctionKeys)
+            registerHotKeys()
+        }
+    }
     /// Intercept trackpad swipes between Spaces and switch without animation.
     @Published var swipesEnabled: Bool {
         didSet { UserDefaults.standard.set(swipesEnabled, forKey: Key.swipes); updateGestureTap() }
@@ -65,7 +72,7 @@ final class AppModel: ObservableObject {
         didSet { UserDefaults.standard.set(wrapsAround, forKey: Key.wrapsAround); switcher?.wrapsAround = wrapsAround }
     }
 
-    /// How the menu-bar number and the shortcuts 1 … 9 count Spaces.
+    /// How the menu-bar number and the numbered shortcuts count Spaces.
     @Published var spaceNumbering: SpaceNumbering {
         didSet {
             UserDefaults.standard.set(spaceNumbering.rawValue, forKey: Key.spaceNumbering)
@@ -156,6 +163,7 @@ final class AppModel: ObservableObject {
         let defaults = UserDefaults.standard
         defaults.register(defaults: [Key.modifierPrefix: ModifierPrefix.default.rawValue,
                                      Key.arrowKeys: true, Key.desktopKeys: true, Key.swipes: true,
+                                     Key.desktopFunctionKeys: false,
                                      Key.wrapsAround: false, Key.switchesOnActivation: false,
                                      Key.animationDuration: 0, Key.followsReduceMotion: true,
                                      Key.menuBarShowsSpaceName: false, Key.menuBarRevealsSooner: false,
@@ -163,6 +171,7 @@ final class AppModel: ObservableObject {
         modifierPrefix = ModifierPrefix(rawValue: defaults.string(forKey: Key.modifierPrefix) ?? "") ?? .default
         arrowKeysEnabled = defaults.bool(forKey: Key.arrowKeys)
         desktopKeysEnabled = defaults.bool(forKey: Key.desktopKeys)
+        desktopFunctionKeysEnabled = defaults.bool(forKey: Key.desktopFunctionKeys)
         swipesEnabled = defaults.bool(forKey: Key.swipes)
         wrapsAround = defaults.bool(forKey: Key.wrapsAround)
         spaceNumbering = SpaceNumbering(rawValue: defaults.string(forKey: Key.spaceNumbering) ?? "") ?? .allSpaces
@@ -368,7 +377,8 @@ final class AppModel: ObservableObject {
 
     /// The shortcuts in use, as the Settings window lists them.
     var enabledBindings: [HotKeyBinding] {
-        HotKeyBinding.enabled(prefix: modifierPrefix, arrowKeys: arrowKeysEnabled, desktopKeys: desktopKeysEnabled)
+        HotKeyBinding.enabled(prefix: modifierPrefix, arrowKeys: arrowKeysEnabled, desktopKeys: desktopKeysEnabled,
+                              useFunctionKeys: desktopFunctionKeysEnabled)
             + HotKeyBinding.appKeys(appModifierPrefix, appShortcuts, keyCode: KeyboardLayout.keyCode(for:))
     }
 
@@ -588,6 +598,7 @@ final class AppModel: ObservableObject {
             .init("Modifier keys", modifierPrefix.symbols),
             .init("Move between Spaces", arrowKeysEnabled ? "on" : "off"),
             .init("Go to a Space by number", desktopKeysEnabled ? "on" : "off"),
+            .init("Use F1–F9 for numbered Spaces", desktopFunctionKeysEnabled ? "on" : "off"),
             .init("Numbering", spaceNumbering.title),
             .init("Trackpad swipes", swipesEnabled ? "on" : "off"),
             .init("Wrap around", wrapsAround ? "on" : "off"),
@@ -670,6 +681,7 @@ final class AppModel: ObservableObject {
                 switch binding.action {
                 case .move(let direction): switcher.move(direction)
                 case .desktop(let number): switcher.goToSpace(numbered: number)
+                case .instantDesktop(let number): switcher.goToSpace(numbered: number, animated: false)
                 case .app(let bundleIdentifier): self?.jump(toApp: bundleIdentifier)
                 }
                 self?.refresh()

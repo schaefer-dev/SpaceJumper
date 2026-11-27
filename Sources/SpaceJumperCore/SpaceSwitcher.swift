@@ -80,13 +80,13 @@ public final class SpaceSwitcher {
     }
 
     /// Goes to the Space with `number` (1-based) on the active display,
-    /// counted as `numbering` says.
+    /// counted as `numbering` says. Pass `animated: false` to jump instantly.
     @discardableResult
-    public func goToSpace(numbered number: Int) -> UInt64? {
+    public func goToSpace(numbered number: Int, animated: Bool = true) -> UInt64? {
         guard let display = activeDisplay(),
               let target = SpaceNavigator.space(number, in: display.spaces, numbering: numbering)
         else { return nil }
-        switchTo(target, on: display)
+        switchTo(target, on: display, animated: animated)
         return target
     }
 
@@ -114,13 +114,15 @@ public final class SpaceSwitcher {
     /// a window that appears on the new Space during the slide is then on the
     /// current Space, and the Dock does not start its own switch to it. A switch during a slide first
     /// ends that slide at once.
-    public func switchTo(_ space: UInt64, on display: DisplaySpaces, direction: Direction? = nil) {
+    public func switchTo(_ space: UInt64, on display: DisplaySpaces, direction: Direction? = nil,
+                         animated: Bool = true) {
         animator.finish()
+        if !animated { server.finishCrossFades() }
         let current = currentSpace(of: display)
         guard space != current else { return }
         log.info("switch \(current, privacy: .public) -> \(space, privacy: .public) on \(display.identifier, privacy: .public)")
         let others = display.spaces.map(\.id).filter { $0 != space }
-        guard animationDuration > 0 else {
+        guard animated, animationDuration > 0 else {
             server.showSpaces([space])
             server.setCurrentSpace(space, display: display.identifier)
             server.hideSpaces(others)

@@ -43,7 +43,7 @@ private struct SpacesPane: View {
                     }
                 } label: {
                     Text("Duration")
-                    Text("How long a switch takes, for the shortcuts, swipes and ⌘Tab. Off switches at once.")
+                    Text("Off switches at once. F1–F9 always switch instantly.")
                 }
                 Toggle(isOn: $model.wrapsAround) {
                     Text("Wrap around from the last Space to the first")
@@ -82,8 +82,13 @@ private struct SpacesPane: View {
                 }
                 Toggle(isOn: $model.desktopKeysEnabled) {
                     Text("Go to a Space by number")
-                    Text("\(prefix)1 … \(prefix)9")
+                    Text(model.desktopFunctionKeysEnabled ? "F1 … F9" : "\(prefix)1 … \(prefix)9")
                 }
+                Toggle(isOn: $model.desktopFunctionKeysEnabled) {
+                    Text("Use F1–F9 for numbered Spaces")
+                    Text("For a single key press, turn on “Use F1, F2, etc. keys as standard function keys” in macOS Keyboard Shortcuts.")
+                }
+                .disabled(!model.desktopKeysEnabled)
                 Picker(selection: $model.spaceNumbering) {
                     ForEach(SpaceNumbering.allCases, id: \.self) { numbering in
                         Text(numbering.title).tag(numbering)

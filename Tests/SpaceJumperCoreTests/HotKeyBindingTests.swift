@@ -40,6 +40,25 @@ import Testing
         #expect(HotKeyBinding.enabled(prefix: .control, arrowKeys: false, desktopKeys: false).isEmpty)
     }
 
+    @Test func functionKeysJumpInstantlyWithoutModifiers() {
+        let bindings = HotKeyBinding.desktopKeys(.controlOption, useFunctionKeys: true)
+        #expect(bindings.map(\.name) == (1...9).map { "F\($0)" })
+        #expect(bindings.map(\.keyCode) == [kVK_F1, kVK_F2, kVK_F3, kVK_F4, kVK_F5,
+                                          kVK_F6, kVK_F7, kVK_F8, kVK_F9])
+        #expect(bindings.map(\.action) == (1...9).map { .instantDesktop($0) })
+        #expect(bindings.allSatisfy { $0.modifiers == 0 && $0.keyboardEventFlags == EventFlag.function })
+    }
+
+    @Test func functionKeysReplaceDigitsOnlyWhenNumberedShortcutsAreEnabled() {
+        let prefix = ModifierPrefix.controlOption
+        let arrows = HotKeyBinding.arrowKeys(prefix)
+        let functionKeys = HotKeyBinding.desktopKeys(prefix, useFunctionKeys: true)
+        #expect(HotKeyBinding.enabled(prefix: prefix, arrowKeys: true, desktopKeys: true, useFunctionKeys: true)
+            == arrows + functionKeys)
+        #expect(HotKeyBinding.enabled(prefix: prefix, arrowKeys: true, desktopKeys: false, useFunctionKeys: true)
+            == arrows)
+    }
+
     @Test func prefixesAreDistinct() {
         #expect(Set(ModifierPrefix.allCases.map(\.carbonModifiers)).count == ModifierPrefix.allCases.count)
         #expect(Set(ModifierPrefix.allCases.map(\.symbols)).count == ModifierPrefix.allCases.count)
