@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- A jump could bounce back to the Space it left about half a second later. An app with no window on the switched-to Space but a window on every Space (Zen Browser keeps a 2×1 px helper window on every Space while in the background) stayed the front process through the switch, and the Dock then switched to a Space holding one of its real windows. SpaceJumper now hands the front to the app whose window belongs to the Space it switched to, or to Finder when that Space has no windows.
+
 ## [0.8.0] - 2026-11-14
 
 ### Changed

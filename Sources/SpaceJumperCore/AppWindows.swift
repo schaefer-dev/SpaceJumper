@@ -52,6 +52,50 @@ public enum ActivationTarget {
     }
 }
 
+/// One window with the process that owns it, as `SpaceServer.allWindows()`
+/// reports it.
+public struct OwnedWindow: Equatable, Sendable {
+    public let pid: Int32
+    public let window: AppWindow
+
+    public init(pid: Int32, window: AppWindow) {
+        self.pid = pid
+        self.window = window
+    }
+}
+
+/// Which app should hold the front-process role after a switch when
+/// WindowServer's own pick would be wrong. WindowServer lets an app take the
+/// focus with a window that is on every Space of the display, whichever Space
+/// the switch went to: Zen Browser keeps a 2×1 px helper window on every
+/// Space while it is in the background, stayed the front process through
+/// every switch, and the Dock then switched back to a Space with one of its
+/// real windows about 0.44 s later (macOS 27.2.1). Pure function, so it can
+/// be tested.
+public enum FrontAppHandoff {
+    /// The process to make front after `space` was made current, or nil when
+    /// WindowServer's pick is right and nothing should change. `windows` are
+    /// every process's windows in front-to-back order, `displaySpaces` the
+    /// Spaces of the switched display. A window on every one of them belongs
+    /// to no single Space: when that is the frontmost shown window on
+    /// `space`, the hand-off goes to the owner of the frontmost window that
+    /// does belong to `space`, or to `fallbackPid` (Finder) when none does,
+    /// as macOS gives an empty Space to Finder.
+    public static func target(windows: [OwnedWindow], space: UInt64, displaySpaces: [UInt64],
+                              fallbackPid: Int32) -> Int32? {
+        // On a display with a single Space every window is on all of them.
+        guard displaySpaces.count > 1 else { return nil }
+        let every = Set(displaySpaces)
+        func onEverySpace(_ window: OwnedWindow) -> Bool { Set(window.window.spaces).isSuperset(of: every) }
+        let onSpace = windows.filter { $0.window.isShown && $0.window.spaces.contains(space) }
+        guard let front = onSpace.first, onEverySpace(front) else { return nil }
+        if let real = onSpace.first(where: { !onEverySpace($0) }) {
+            return real.pid == front.pid ? nil : real.pid
+        }
+        return fallbackPid != 0 && fallbackPid != front.pid ? fallbackPid : nil
+    }
+}
+
 /// Tells whether a Space change is in progress, so that an app activation
 /// can be told apart from the user's: making a Space current also makes
 /// WindowServer bring an app of the new Space to the front (macOS 27.0.1),

@@ -12,6 +12,7 @@ private final class FakeServer: SpaceServer {
         case freeze
         case dissolve(Int32, duration: Double)
         case finishCrossFades
+        case front(Int32)
     }
 
     var displays: [[String: Any]]
@@ -19,6 +20,8 @@ private final class FakeServer: SpaceServer {
     var shortcuts: [SystemShortcut] = []
     var names: [Int32: String] = [:]
     var appWindows: [Int32: [AppWindow]] = [:]
+    /// What `allWindows` returns, for `FrontAppHandoff`.
+    var allAppWindows: [OwnedWindow] = []
     /// (shortcut, key code, flags) that WindowServer would trigger.
     var triggers: Set<String> = []
     private(set) var matchQueries: [(id: Int32, keyCode: Int, flags: UInt64)] = []
@@ -50,6 +53,8 @@ private final class FakeServer: SpaceServer {
     }
     func displayWidth(_ display: String) -> Double { 1000 }
     func windows(ofProcess pid: Int32) -> [AppWindow] { appWindows[pid] ?? [] }
+    func allWindows() -> [OwnedWindow] { allAppWindows }
+    func setFrontProcess(_ pid: Int32) { calls.append(.front(pid)) }
     func enabledSystemShortcuts() -> [SystemShortcut] { shortcuts }
     func systemShortcutName(_ id: Int32) -> String? { names[id] }
     func eventTriggers(_ id: Int32, keyCode: Int, flags: UInt64) -> Bool {
@@ -404,6 +409,71 @@ private func makeAnimatedSwitcher(current: UInt64 = 1) -> (SpaceSwitcher, FakeSe
         switcher.transition = .crossFade
         switcher.animationDuration = 0
         switcher.move(.right)
+        #expect(server.calls == [.show([475]), .setCurrent(475, display: "A"), .hide([1, 600, 610])])
+    }
+
+    // MARK: - The front-process hand-off (FrontAppHandoff)
+
+    /// A shown window of `pid` on `spaces`, for `allWindows`.
+    private func ownedWindow(_ pid: Int32, _ id: UInt32, _ spaces: [UInt64]) -> OwnedWindow {
+        OwnedWindow(pid: pid, window: AppWindow(id: id, spaces: spaces, isShown: true))
+    }
+
+    /// Zen Browser's 2×1 px window on every Space would keep Zen the front
+    /// process through the switch, and the Dock would jump back to Zen's own
+    /// Space; the switch hands the front to the app whose window belongs to
+    /// the Space.
+    @Test func handOffPastAStickyWindowToTheSpaceOwner() {
+        let (switcher, server, _) = makeSwitcher()
+        switcher.frontHandoffFallbackPid = 5
+        server.allAppWindows = [ownedWindow(9, 1, [1, 475, 600, 610]), ownedWindow(8, 2, [475])]
+        #expect(switcher.move(.right) == 475)
+        #expect(server.calls == [.show([475]), .setCurrent(475, display: "A"), .hide([1, 600, 610]), .front(8)])
+    }
+
+    @Test func noHandOffWhenTheFrontWindowBelongsToTheSpace() {
+        let (switcher, server, _) = makeSwitcher()
+        switcher.frontHandoffFallbackPid = 5
+        server.allAppWindows = [ownedWindow(8, 1, [475]), ownedWindow(9, 2, [1, 475, 600, 610])]
+        #expect(switcher.move(.right) == 475)
+        #expect(server.calls == [.show([475]), .setCurrent(475, display: "A"), .hide([1, 600, 610])])
+    }
+
+    @Test func handOffToTheFallbackOnASpaceWithOnlyStickyWindows() {
+        let (switcher, server, _) = makeSwitcher()
+        switcher.frontHandoffFallbackPid = 5
+        server.allAppWindows = [ownedWindow(9, 1, [1, 475, 600, 610])]
+        #expect(switcher.move(.right) == 475)
+        #expect(server.calls == [.show([475]), .setCurrent(475, display: "A"), .hide([1, 600, 610]), .front(5)])
+    }
+
+    /// The hand-off goes out right after the Space is made current, before
+    /// the slide runs: the Dock would chase the hijacker during it.
+    @Test func handOffFollowsTheAnimatedSwitches() {
+        let (switcher, server, animator) = makeAnimatedSwitcher()
+        switcher.frontHandoffFallbackPid = 5
+        server.allAppWindows = [ownedWindow(9, 1, [1, 475, 600, 610]), ownedWindow(8, 2, [475])]
+        #expect(switcher.move(.right) == 475)
+        #expect(server.calls == [.offset(475, x: 1000), .show([475]), .setCurrent(475, display: "A"), .front(8)])
+        animator.finish()
+
+        let (fading, fadingServer, _) = makeAnimatedSwitcher()
+        fading.transition = .crossFade
+        fading.frontHandoffFallbackPid = 5
+        fadingServer.allAppWindows = server.allAppWindows
+        #expect(fading.move(.right) == 475)
+        #expect(fadingServer.calls == [
+            .freeze, .show([475]), .setCurrent(475, display: "A"), .hide([1, 600, 610]),
+            .front(8), .dissolve(7, duration: 0.3),
+        ])
+    }
+
+    /// With `allWindows` empty, as on a Mac without such windows, the switch
+    /// makes no extra calls; the sequences of the tests above stand.
+    @Test func noWindowsNoHandOff() {
+        let (switcher, server, _) = makeSwitcher()
+        switcher.frontHandoffFallbackPid = 5
+        #expect(switcher.move(.right) == 475)
         #expect(server.calls == [.show([475]), .setCurrent(475, display: "A"), .hide([1, 600, 610])])
     }
 }

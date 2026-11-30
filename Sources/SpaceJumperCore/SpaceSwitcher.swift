@@ -27,6 +27,11 @@ public final class SpaceSwitcher {
     /// Whether an animated switch slides or cross-fades.
     public var transition: Transition = .slide
 
+    /// The app to hand the front over to when the switched-to Space has no
+    /// window of its own: Finder, as macOS gives an empty Space to Finder
+    /// (see `FrontAppHandoff`). 0 leaves the hand-off away in that case.
+    public var frontHandoffFallbackPid: Int32 = 0
+
     private let server: SpaceServer
     private let now: () -> Date
     private let animator: SlideAnimator
@@ -122,16 +127,20 @@ public final class SpaceSwitcher {
         guard space != current else { return }
         log.info("switch \(current, privacy: .public) -> \(space, privacy: .public) on \(display.identifier, privacy: .public)")
         let others = display.spaces.map(\.id).filter { $0 != space }
+        let handOff = FrontAppHandoff.target(windows: server.allWindows(), space: space,
+                                             displaySpaces: display.spaces.map(\.id),
+                                             fallbackPid: frontHandoffFallbackPid)
         guard animated, animationDuration > 0 else {
             server.showSpaces([space])
             server.setCurrentSpace(space, display: display.identifier)
             server.hideSpaces(others)
+            handOffFrontProcess(handOff)
             pending = (display.identifier, space, now())
             return
         }
 
         if transition == .crossFade {
-            crossFade(to: space, on: display, hiding: others)
+            crossFade(to: space, on: display, hiding: others, handOff: handOff)
             return
         }
 
@@ -145,6 +154,10 @@ public final class SpaceSwitcher {
         server.setSpaceOffset(space, x: slide.startOffset)
         server.showSpaces([space])
         server.setCurrentSpace(space, display: display.identifier)
+        // Hand off at the start of the slide: WindowServer picks its front
+        // process while making the Space current, and the Dock would chase a
+        // hijacker's window during the slide.
+        handOffFrontProcess(handOff)
         animator.run(duration: animationDuration, step: { [server] progress in
             let offsets = slide.offsets(at: progress)
             server.setSpaceOffset(current, x: offsets.old)
@@ -161,13 +174,25 @@ public final class SpaceSwitcher {
     /// frozen, the switch happens at once underneath, and the frozen image
     /// dissolves into the new Space over `animationDuration`. Without a
     /// frozen screen (WindowServer refused) the switch is instant.
-    private func crossFade(to space: UInt64, on display: DisplaySpaces, hiding others: [UInt64]) {
+    private func crossFade(to space: UInt64, on display: DisplaySpaces, hiding others: [UInt64],
+                           handOff: Int32?) {
         let freeze = server.freezeScreen()
         server.showSpaces([space])
         server.setCurrentSpace(space, display: display.identifier)
         server.hideSpaces(others)
+        handOffFrontProcess(handOff)
         pending = (display.identifier, space, now().addingTimeInterval(animationDuration))
         if let freeze { server.dissolveScreen(freeze, duration: animationDuration) }
+    }
+
+    /// Hands the front-process role to `pid`, the app WindowServer should
+    /// have chosen (see `FrontAppHandoff`). Called after the Space is made
+    /// current on every path: the call goes over the same connection as the
+    /// switch and is processed after it, so it corrects WindowServer's pick.
+    private func handOffFrontProcess(_ pid: Int32?) {
+        guard let pid else { return }
+        log.info("front process: \(pid)")
+        server.setFrontProcess(pid)
     }
 
     /// The bindings among `bindings` that would also trigger a switched-on

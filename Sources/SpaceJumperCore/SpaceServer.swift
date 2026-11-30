@@ -26,6 +26,12 @@ public protocol SpaceServer: AnyObject {
     /// front to back, with their
     /// Spaces and whether they are shown.
     func windows(ofProcess pid: Int32) -> [AppWindow]
+    /// The shown windows of every process in the layers
+    /// `AppWindow.countsLayer` accepts, front to back, with their owners and
+    /// Spaces. Ordered-out windows are left out: they cannot have the focus.
+    func allWindows() -> [OwnedWindow]
+    /// Makes the process the front process (see `SLBSetFrontProcess`).
+    func setFrontProcess(_ pid: Int32)
     /// The macOS keyboard shortcuts that are switched on, without names.
     func enabledSystemShortcuts() -> [SystemShortcut]
     /// SkyLight's internal name of a shortcut, e.g. "WindowTileLeftHalf".
@@ -118,10 +124,36 @@ public final class SkyLightServer: SpaceServer {
                   AppWindow.countsLayer(layer) else { return nil }
             return (window[kCGWindowNumber as String] as? NSNumber)?.uint32Value
         }
-        let attributes = SLBCopyWindowAttributes(ids.map { NSNumber(value: $0) })
-        return ids.map { id in
-            AppWindow(id: id, spaces: SLBCopySpacesForWindow(id).map(\.uint64Value),
-                      isShown: (attributes[NSNumber(value: id)]?.uint64Value ?? 0) & 0x2 != 0)
+        return windows(with: ids.map { ($0, pid) }).map(\.window)
+    }
+
+    public func allWindows() -> [OwnedWindow] {
+        let info = CGWindowListCopyWindowInfo(.optionAll, kCGNullWindowID) as? [[String: Any]] ?? []
+        var listed: [(id: UInt32, pid: Int32)] = []
+        for window in info {
+            guard let layer = window[kCGWindowLayer as String] as? Int, AppWindow.countsLayer(layer),
+                  let pid = window[kCGWindowOwnerPID as String] as? Int32,
+                  let id = (window[kCGWindowNumber as String] as? NSNumber)?.uint32Value else { continue }
+            listed.append((id, pid))
+        }
+        // Ordered-out windows are left out: they cannot have the focus.
+        return windows(with: listed).filter(\.window.isShown)
+    }
+
+    public func setFrontProcess(_ pid: Int32) {
+        if !SLBSetFrontProcess(UInt32(bitPattern: pid)) {
+            log.error("setFrontProcess(\(pid)) failed: WindowServer refused or the symbol is missing")
+        }
+    }
+
+    /// The Spaces and shown state of `listed` (front to back); one Space
+    /// query per window, a few milliseconds for a desktop full of windows.
+    private func windows(with listed: [(id: UInt32, pid: Int32)]) -> [OwnedWindow] {
+        let attributes = SLBCopyWindowAttributes(listed.map { NSNumber(value: $0.id) })
+        return listed.map { window in
+            OwnedWindow(pid: window.pid,
+                        window: AppWindow(id: window.id, spaces: SLBCopySpacesForWindow(window.id).map(\.uint64Value),
+                                          isShown: (attributes[NSNumber(value: window.id)]?.uint64Value ?? 0) & 0x2 != 0))
         }
     }
 

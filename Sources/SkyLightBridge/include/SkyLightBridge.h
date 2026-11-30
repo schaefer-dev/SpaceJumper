@@ -100,4 +100,10 @@ void SLBObserveMenuBarReveals(void (^handler)(uint64_t space));
 /// System Settings → Menu Bar sets it.
 BOOL SLBSetMenuBarAutohide(BOOL on);
 
+/// Makes the process with this pid the front process
+/// (`_SLPSSetFrontProcessWithOptions`, options 0), the call behind
+/// WindowServer's "Making … the front process" during a Space switch. NO when
+/// SkyLight has no such symbol.
+BOOL SLBSetFrontProcess(uint32_t pid);
+
 NS_ASSUME_NONNULL_END

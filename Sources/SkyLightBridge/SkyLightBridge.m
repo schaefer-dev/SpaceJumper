@@ -374,3 +374,22 @@ BOOL SLBSetMenuBarAutohide(BOOL on)
     if (!setAutohide || !sMainConnectionID) return NO;
     return setAutohide(sMainConnectionID(), on) == 0;
 }
+
+BOOL SLBSetFrontProcess(uint32_t pid)
+{
+    // Exported on macOS 27.0.1; the symbol-table lookup covers the case where
+    // a later or older system does not export it, as for the perform symbol.
+    void *skyLight = dlopen(kSkyLightPath.fileSystemRepresentation, RTLD_NOW);
+    if (!skyLight) return NO;
+    int (*setFrontWithOptions)(const void *, uint32_t) = dlsym(skyLight, "_SLPSSetFrontProcessWithOptions");
+    if (!setFrontWithOptions) setFrontWithOptions = FindSymbol(kSkyLightPath, "_SLPSSetFrontProcessWithOptions");
+    if (!setFrontWithOptions) return NO;
+
+    // ProcessSerialNumber. { 0, pid } is the form for processes the Process
+    // Manager does not track; GetProcessForPID gives the canonical number
+    // when it is there, as for an app that has one.
+    uint32_t psn[2] = {0, pid};
+    int (*getProcessForPID)(int, uint32_t *) = dlsym(RTLD_DEFAULT, "GetProcessForPID");
+    if (getProcessForPID && getProcessForPID((int)pid, psn) != 0) psn[0] = 0, psn[1] = pid;
+    return setFrontWithOptions(psn, 0) == 0;
+}

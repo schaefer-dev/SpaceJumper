@@ -192,6 +192,7 @@ final class AppModel: ObservableObject {
             switcher?.wrapsAround = wrapsAround
             switcher?.numbering = spaceNumbering
             switcher?.animationDuration = Double(animationMilliseconds) / 1000
+            switcher?.frontHandoffFallbackPid = Self.finderPid()
         } catch {
             switcher = nil
             loadError = "\(error)"
@@ -254,6 +255,8 @@ final class AppModel: ObservableObject {
             MainActor.assumeIsolated {
                 // In case an announcement of a Space change was missed.
                 if let self { self.spaceChanges.resynchronize(self.windowServerCurrentSpaces()) }
+                // In case Finder was restarted and has a new pid.
+                self?.switcher?.frontHandoffFallbackPid = AppModel.finderPid()
                 self?.refreshClashes()
                 self?.refreshMacOSSettings()
                 self?.updateMenuBarRevealer()
@@ -373,6 +376,13 @@ final class AppModel: ObservableObject {
     /// the switcher's record of a switch in progress.
     private func windowServerCurrentSpaces() -> Set<UInt64> {
         Set(switcher?.displays().map(\.current) ?? [])
+    }
+
+    /// Finder owns a Space with no windows of its own; its pid for the
+    /// switcher's front-process hand-off (see `FrontAppHandoff`).
+    private static func finderPid() -> Int32 {
+        NSWorkspace.shared.runningApplications
+            .first { $0.bundleIdentifier == "com.apple.finder" }?.processIdentifier ?? 0
     }
 
     /// The shortcuts in use, as the Settings window lists them.
