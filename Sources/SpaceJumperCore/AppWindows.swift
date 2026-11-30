@@ -70,31 +70,35 @@ public struct OwnedWindow: Equatable, Sendable {
 /// the switch went to: Zen Browser keeps a 2×1 px helper window on every
 /// Space while it is in the background, stayed the front process through
 /// every switch, and the Dock then switched back to a Space with one of its
-/// real windows about 0.44 s later (macOS 27.2.1). Pure function, so it can
-/// be tested.
+/// real windows about 0.44 s later (macOS 27.2.1). Being made the front
+/// process also raises that app's front real window, and the Dock follows a
+/// window raised onto a Space it does not lie on — so the hand-off may only
+/// go to an app whose own front real window is on the switched-to Space, or
+/// to one without any real window at all, which raises nothing. Pure
+/// function, so it can be tested.
 public enum FrontAppHandoff {
     /// The process to make front after `space` was made current, or nil when
     /// WindowServer's pick is right and nothing should change. `windows` are
     /// every process's windows in front-to-back order, `displaySpaces` the
     /// Spaces of the switched display. A window on every one of them belongs
     /// to no single Space: when that is the frontmost shown window on
-    /// `space`, the hand-off goes to the owner of the frontmost window that
-    /// does belong to `space`, or to `fallbackPid` (Finder) when none does,
-    /// as macOS gives an empty Space to Finder.
-    public static func target(windows: [OwnedWindow], space: UInt64, displaySpaces: [UInt64],
-                              fallbackPid: Int32) -> Int32? {
+    /// `space` and its owner has no real window there, the hand-off goes to
+    /// the owner of the frontmost real window whose own front real window
+    /// lies on `space`, or, on a Space without such a window, to the owner of
+    /// the first all-Spaces window whose owner has no real window anywhere.
+    public static func target(windows: [OwnedWindow], space: UInt64, displaySpaces: [UInt64]) -> Int32? {
         // On a display with a single Space every window is on all of them.
         guard displaySpaces.count > 1 else { return nil }
         let every = Set(displaySpaces)
         func onEverySpace(_ window: OwnedWindow) -> Bool { Set(window.window.spaces).isSuperset(of: every) }
-        let onSpace = windows.filter { $0.window.isShown && $0.window.spaces.contains(space) }
-        guard let front = onSpace.first, onEverySpace(front) else { return nil }
-        if let real = onSpace.first(where: { !onEverySpace($0) }) {
-            return real.pid == front.pid ? nil : real.pid
+        // The frontmost shown window that belongs to a Space, per process:
+        // activating the process raises that window, and the Dock follows it.
+        var firstReal: [Int32: OwnedWindow] = [:]
+        for window in windows where window.window.isShown && !onEverySpace(window) {
+            if firstReal[window.pid] == nil { firstReal[window.pid] = window }
         }
-        return fallbackPid != 0 && fallbackPid != front.pid ? fallbackPid : nil
-    }
-}
+        func raises(_ pid: Int32) -> Bool { firstReal[pid]?.window.spaces.contains(space) ?? false }
+        guard !raises(pid: frontOn) else { return nil }
 
 /// Tells whether a Space change is in progress, so that an app activation
 /// can be told apart from the user's: making a Space current also makes
